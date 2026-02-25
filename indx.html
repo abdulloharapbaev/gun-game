@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DOOM ALIVE: MONSTER FACE</title>
+    <style>
+        body, html { margin: 0; padding: 0; overflow: hidden; background: #000; touch-action: none; font-family: 'Arial Black', sans-serif; }
+        canvas { display: block; }
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: radial-gradient(circle, #400 0%, #000 100%); color: #fff; z-index: 10;
+        }
+        #ui {
+            position: absolute; top: 10px; width: 100%; text-align: center;
+            color: #ff0055; font-size: clamp(12px, 4vw, 18px); pointer-events: none; z-index: 5;
+            text-shadow: 0 0 10px #000; display: none;
+        }
+        .shop { display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap; justify-content: center; }
+        .shop-item {
+            background: rgba(255,255,255,0.1); border: 2px solid #555; padding: 10px; border-radius: 10px;
+            cursor: pointer; text-align: center; width: 90px; transition: 0.2s; font-size: 12px;
+        }
+        .shop-item.owned { border-color: #ff0055; box-shadow: 0 0 10px #ff0055; }
+        h1 { font-size: clamp(40px, 12vw, 80px); color: #ff0055; text-shadow: 0 0 20px #f00; margin: 0; }
+        .money-info { color: #ffd700; font-size: 24px; margin: 5px; text-shadow: 0 0 10px #000; }
+        .btn { padding: 15px 60px; font-size: 24px; background: #ff0055; color: white; border: none; border-radius: 50px; cursor: pointer; margin-top: 20px; box-shadow: 0 5px 20px #f00; }
+    </style>
+</head>
+<body>
+
+    <div id="startMenu" class="overlay">
+        <h1>DOOM</h1>
+        <div class="money-info">$<span id="totalMoney">0</span></div>
+        <input type="text" id="nick" placeholder="ИМЯ" maxlength="10" style="padding:10px; border-radius:5px; text-align:center;">
+        
+        <div class="shop">
+            <div class="shop-item owned" id="btn-pistol" onclick="buyGun('pistol', 0)">GUN<br>FREE</div>
+            <div class="shop-item" id="btn-shotgun" onclick="buyGun('shotgun', 500)">SHOTGUN<br>$500</div>
+            <div class="shop-item" id="btn-minigun" onclick="buyGun('minigun', 1500)">MINIGUN<br>$1500</div>
+        </div>
+        <button class="btn" onclick="initGame()">START</button>
+    </div>
+
+    <div id="ui">
+        [<span id="curName"></span>] KILLS: <span id="score">0</span> | CASH: $<span id="gameMoney">0</span>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let w, h, score = 0, active = false, frame = 0;
+let monsters = [], particles = [], shoot = false, lastSpawn = 0;
+let money = parseInt(localStorage.getItem('doom_money')) || 0;
+let ownedGuns = JSON.parse(localStorage.getItem('doom_guns')) || ['pistol'];
+let currentGun = 'pistol';
+
+const guns = {
+    pistol: { rate: 6, color: "#fff", recoil: 25, spread: 20 },
+    shotgun: { rate: 12, color: "#f44", recoil: 50, spread: 60 },
+    minigun: { rate: 2, color: "#ff0", recoil: 15, spread: 15 }
+};
+
+function resize() {
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function buyGun(type, price) {
+    if (ownedGuns.includes(type)) { currentGun = type; updateUI(); return; }
+    if (money >= price) {
+        money -= price; ownedGuns.push(type); currentGun = type;
+        localStorage.setItem('doom_money', money);
+        localStorage.setItem('doom_guns', JSON.stringify(ownedGuns));
+        updateUI();
+    }
+}
+
+function updateUI() {
+    document.getElementById('totalMoney').innerText = money;
+    document.querySelectorAll('.shop-item').forEach(el => el.classList.remove('owned'));
+    ownedGuns.forEach(g => document.getElementById('btn-'+g).classList.add('owned'));
+}
+
+const player = { x: w/2, tx: w/2, recoil: 0, light: 0 };
+const handleInput = (e) => {
+    if (e.type.includes('touch') || e.type.includes('mouse')) {
+        const x = e.touches ? e.touches[0].clientX : e.clientX;
+        player.tx = x;
+        if (e.type === 'mousedown' || e.type === 'touchstart') shoot = true;
+        if (e.type === 'mouseup' || e.type === 'touchend') shoot = false;
+    }
+};
+window.onmousedown = window.onmouseup = window.onmousemove = window.ontouchstart = window.ontouchend = window.ontouchmove = handleInput;
+
+function initGame() {
+    document.getElementById('curName').innerText = document.getElementById('nick').value || "SLAYER";
+    document.getElementById('startMenu').style.display = 'none';
+    document.getElementById('ui').style.display = 'block';
+    score = 0; monsters = []; particles = []; active = true;
+    if(frame === 0) loop();
+}
+
+function loop() {
+    frame++;
+    // ФОН С ГРАДИЕНТОМ
+    let bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, "#100"); bg.addColorStop(0.5, "#200"); bg.addColorStop(1, "#050505");
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+    // Вспышка света от выстрела
+    if (player.light > 0) {
+        ctx.fillStyle = `rgba(255, 200, 100, ${player.light * 0.2})`;
+        ctx.fillRect(0,0,w,h);
+        player.light -= 0.1;
+    }
+
+    // Спавн (ОЧЕНЬ БЫСТРО)
+    if (active && frame - lastSpawn > Math.max(5, 30 - score * 0.5)) {
+        monsters.push({
+            x: (0.1 + Math.random() * 0.8) * w, y: h * 0.5, z: 10,
+            speed: 0.12 + (score * 0.003),
+            hue: Math.random() * 40
+        });
+        lastSpawn = frame;
+    }
+
+    player.x += (player.tx - player.x) * 0.2;
+
+    for (let i = monsters.length - 1; i >= 0; i--) {
+        let m = monsters[i];
+        if (active) m.z -= m.speed;
+        let scale = 2 / m.z;
+        let sx = (m.x - w/2) * scale + w/2;
+        let sy = (h/2) + (h*0.25) * scale;
+        let ss = (w*0.55) * scale;
+
+        if (m.z > 0.4) {
+            // ТЕЛО
+            ctx.fillStyle = `hsl(${m.hue}, 80%, 30%)`;
+            ctx.beginPath(); ctx.ellipse(sx, sy - ss*0.5, ss*0.45, ss*0.6, 0, 0, Math.PI*2); ctx.fill();
+            
+            // ЛИЦО (ГЛАЗА)
+            ctx.fillStyle = "#f00";
+            let eyeS = ss * 0.15;
+            ctx.shadowBlur = 15; ctx.shadowColor = "red";
+            ctx.fillRect(sx - ss*0.2, sy - ss*0.8, eyeS, eyeS/2);
+            ctx.fillRect(sx + ss*0.05, sy - ss*0.8, eyeS, eyeS/2);
+            ctx.shadowBlur = 0;
+
+            // РОТ
+            ctx.fillStyle = "#000";
+            ctx.beginPath(); ctx.arc(sx, sy - ss*0.4, ss*0.2, 0, Math.PI); ctx.fill();
+            
+            // Проверка попадания
+            if (shoot && frame % guns[currentGun].rate === 0) {
+                if (Math.abs(sx - player.x) < ss*0.5 && m.z < 9) {
+                    for(let p=0; p<10; p++) particles.push({x:sx, y:sy-ss*0.5, vx:(Math.random()-0.5)*15, vy:(Math.random()-0.5)*15, l:1, c:`hsl(${m.hue}, 100%, 50%)`});
+                    monsters.splice(i, 1);
+                    score++; money += 10;
+                    document.getElementById('score').innerText = score;
+                    document.getElementById('gameMoney').innerText = money;
+                    player.recoil = guns[currentGun].recoil;
+                    player.light = 1;
+                }
+            }
+        } else if (active) {
+            active = false;
+            localStorage.setItem('doom_money', money);
+            updateUI();
+            document.getElementById('startMenu').style.display = 'flex';
+        }
+    }
+
+    // КРОВЬ
+    particles.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.vy += 0.5; p.l -= 0.04;
+        ctx.globalAlpha = p.l; ctx.fillStyle = p.c;
+        if(p.l > 0) ctx.fillRect(p.x, p.y, 4, 4); else particles.splice(i, 1);
+    });
+    ctx.globalAlpha = 1;
+
+    // ОРУЖИЕ (Красивое)
+    if (active) {
+        let gx = player.x + Math.sin(frame*0.1)*5;
+        let gy = h + player.recoil - 20;
+        let gW = w * 0.15;
+        ctx.fillStyle = "#111";
+        ctx.fillRect(gx - gW/2, gy - 150, gW, 150);
+        ctx.fillStyle = "#222";
+        ctx.fillRect(gx - gW/4, gy - 200, gW/2, 100);
+        
+        if (shoot && frame % guns[currentGun].rate === 0) {
+            ctx.fillStyle = guns[currentGun].color;
+            ctx.beginPath(); ctx.arc(gx, gy - 210, guns[currentGun].spread * Math.random(), 0, Math.PI*2); ctx.fill();
+        }
+        player.recoil *= 0.8;
+    }
+
+    requestAnimationFrame(loop);
+}
+updateUI();
+</script>
+</body>
+</html>

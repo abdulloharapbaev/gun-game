@@ -1,0 +1,7 @@
+//  var age = +prompt()
+// //  alert(2026-age )
+// alert("siz " + (2026-age) + " yoshga kirdingiz va " + ((2026-age)*12) + " oy yashadingiz " + (((2026-age)*12)*7) + " hafta yashadiz " +  " siz " + ((((2026-age)*12)*7)*365) + " кун яшадингиз "+ " ва тугулганингизга " +(((((2026-age)*12)*7)*365)*24) + " сохот болди.")
+// var shop = prompt()
+// alert (shop + " 31 тыйын")
+var shop = prompt()
+alert(shop * 0.002 )
